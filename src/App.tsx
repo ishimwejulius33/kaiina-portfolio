@@ -38,7 +38,7 @@ function App() {
   useEffect(() => {
     if (!("IntersectionObserver" in window)) return;
 
-    const revealItems = document.querySelectorAll<HTMLElement>(".scroll-reveal");
+    const observedItems = new WeakSet<HTMLElement>();
     const observer = new IntersectionObserver(
       (entries, activeObserver) => {
         entries.forEach((entry) => {
@@ -50,11 +50,29 @@ function App() {
       },
       { threshold: 0.14 },
     );
+    const observeItem = (item: HTMLElement) => {
+      if (observedItems.has(item)) return;
+      observedItems.add(item);
+      observer.observe(item);
+    };
+    const observeAddedNode = (node: Node) => {
+      if (node instanceof HTMLElement && node.matches(".scroll-reveal")) {
+        observeItem(node);
+      }
+      if (node instanceof Element || node instanceof DocumentFragment) {
+        node.querySelectorAll<HTMLElement>(".scroll-reveal").forEach(observeItem);
+      }
+    };
+    const contentObserver = new MutationObserver((mutations) => {
+      mutations.forEach((mutation) => mutation.addedNodes.forEach(observeAddedNode));
+    });
 
     document.documentElement.classList.add("has-scroll-reveal");
-    revealItems.forEach((item) => observer.observe(item));
+    document.querySelectorAll<HTMLElement>(".scroll-reveal").forEach(observeItem);
+    contentObserver.observe(document.body, { childList: true, subtree: true });
 
     return () => {
+      contentObserver.disconnect();
       observer.disconnect();
       document.documentElement.classList.remove("has-scroll-reveal");
     };
@@ -155,8 +173,8 @@ function App() {
                 <p className="work-category">{item.title}</p>
                 <p className="work-description">{item.description}</p>
                 {videoUrl && (
-                  <a className="work-video-url" href={videoUrl} target="_blank" rel="noreferrer">
-                    {item.video_url}
+                  <a className="work-video-cta" href={videoUrl} target="_blank" rel="noreferrer">
+                    Watch on YouTube
                   </a>
                 )}
               </article>
