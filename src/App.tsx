@@ -148,6 +148,11 @@ function App() {
                 ) : artwork}
                 <p className="work-category">{item.title}</p>
                 <p className="work-description">{item.description}</p>
+                {videoUrl && (
+                  <a className="work-video-url" href={videoUrl} target="_blank" rel="noreferrer">
+                    {item.video_url}
+                  </a>
+                )}
               </article>
             );
           })}

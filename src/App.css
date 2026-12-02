@@ -201,6 +201,9 @@ a { color: inherit; text-decoration: none; }
 .site-footer p { margin: 0; text-align: center; }
 .work-video-link { display: block; border-radius: 12px; }
 .work-video-link:focus-visible { outline: 3px solid var(--yellow); outline-offset: 4px; }
+.work-video-url { display: inline-block; max-width: 100%; margin-top: 8px; color: #174b98; font-size: 11px; line-height: 1.5; overflow-wrap: anywhere; }
+.work-video-url:hover { color: #092b63; }
+.work-video-url:focus-visible { outline: 3px solid var(--yellow); outline-offset: 3px; }
 .content-error { margin: 0 0 20px; padding: 12px 14px; border-left: 3px solid #b53f3f; background: #fff1f1; color: #782929; font-size: 12px; line-height: 1.5; }
 
 .admin-panel button:focus-visible { outline: 3px solid var(--yellow); outline-offset: 3px; }
