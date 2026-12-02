@@ -1,0 +1,219 @@
+import { useCallback, useEffect, useState } from "react";
+import AdminPanel from "./MongoAdminPanel";
+import { apiRequest } from "./api";
+import { defaultContactLinks, defaultWorkItems, getSafeUrl } from "./siteContent";
+import type { ContactLink, WorkItem } from "./siteContent";
+
+const services = [
+  { number: "01", title: "VIDEO PRODUCTION", subtitle: "CONCEPT TO FINAL CUT" },
+  { number: "02", title: "CINEMATOGRAPHY", subtitle: "VISUAL STORYTELLING" },
+  { number: "03", title: "CREATIVE DIRECTION", subtitle: "CONCEPT TO FINAL FRAME" },
+];
+
+function App() {
+  const [workItems, setWorkItems] = useState<WorkItem[]>(defaultWorkItems);
+  const [contactLinks, setContactLinks] = useState<ContactLink[]>(defaultContactLinks);
+  const [contentError, setContentError] = useState("");
+  const [adminOpen, setAdminOpen] = useState(false);
+
+  const refreshContent = useCallback(async () => {
+    try {
+      const content = await apiRequest<{ works: WorkItem[]; contacts: ContactLink[] }>("content");
+      setWorkItems(content.works);
+      setContactLinks(content.contacts);
+      setContentError("");
+    } catch (loadError: unknown) {
+      setContentError(
+        `Could not load the latest portfolio content: ${
+          loadError instanceof Error ? loadError.message : "Unexpected error."
+        }`,
+      );
+    }
+  }, []);
+
+  useEffect(() => {
+    void refreshContent();
+  }, [refreshContent]);
+
+  useEffect(() => {
+    if (!("IntersectionObserver" in window)) return;
+
+    const revealItems = document.querySelectorAll<HTMLElement>(".scroll-reveal");
+    const observer = new IntersectionObserver(
+      (entries, activeObserver) => {
+        entries.forEach((entry) => {
+          if (entry.isIntersecting) {
+            entry.target.classList.add("is-visible");
+            activeObserver.unobserve(entry.target);
+          }
+        });
+      },
+      { threshold: 0.14 },
+    );
+
+    document.documentElement.classList.add("has-scroll-reveal");
+    revealItems.forEach((item) => observer.observe(item));
+
+    return () => {
+      observer.disconnect();
+      document.documentElement.classList.remove("has-scroll-reveal");
+    };
+  }, []);
+
+  return (
+    <main className="page-shell" id="home">
+      <div className="portfolio-card">
+        <header className="topbar">
+          <a className="brand" href="#home" aria-label="Kaiina home">
+            <span>KAIINA</span>
+            <small>VIDEO DIRECTOR</small>
+          </a>
+          <nav className="main-nav" aria-label="Main navigation">
+            <a href="#work">WORK</a>
+            <a href="#about">ABOUT ME</a>
+            <a href="#contact">CONTACT</a>
+          </nav>
+          <div className="availability">
+            <span className="availability-dot" />
+            AVAILABLE FOR PROJECTS
+          </div>
+        </header>
+
+        <section className="hero" aria-label="Introduction">
+          <div className="giant-title" aria-label="Portfolio">
+            <span className="giant-title-fill" aria-hidden="true">PORTFOLIO</span>
+            PORTFOLIO
+          </div>
+
+          <div className="intro">
+            <p className="eyebrow"><span /> HELLO, I'M</p>
+            <h1>KAIINA</h1>
+            <p className="role">VIDEO DIRECTOR</p>
+            <p className="specialties">
+              Video Production <i /> Cinematography <i /> Creative Direction
+            </p>
+          </div>
+
+          <img
+            className="portrait"
+            src="/kaiina-portrait.png"
+            alt="Kaiina filming with a camera and stabilizer"
+          />
+
+          <aside className="services" aria-label="Video production services">
+            {services.map((service) => (
+              <article className="service-card" key={service.number}>
+                <span className="service-number">{service.number}</span>
+                <div>
+                  <h2>{service.title}</h2>
+                  <p>{service.subtitle}</p>
+                </div>
+              </article>
+            ))}
+          </aside>
+        </section>
+
+        <footer className="bottom-line">
+          <span>CINEMATIC STORIES. MADE WITH PURPOSE.</span>
+          <span>KAIINA <b>© 2026</b></span>
+        </footer>
+      </div>
+
+      <section className="portfolio-section work-section" id="work" aria-labelledby="work-title">
+        <div className="section-heading scroll-reveal">
+          <p className="section-kicker">SELECTED WORK</p>
+          <h2 id="work-title">Stories made to move.</h2>
+          <p>Explore the craft behind every frame, from the first concept to the final cut.</p>
+        </div>
+
+        {contentError && <p className="content-error" role="alert">{contentError}</p>}
+
+        <div className="work-grid">
+          {workItems.map((item, index) => {
+            const videoUrl = item.video_url ? getSafeUrl(item.video_url) : null;
+            const style = ["production", "cinematography", "direction"][index % 3];
+            const artwork = (
+              <div className={`work-art work-art--${style}`} aria-hidden="true">
+                <span className="work-art-number">{String(index + 1).padStart(2, "0")} / KAIINA</span>
+                <strong>{item.title.split(/\s+/).slice(0, 3).map((line, lineIndex) => <span key={`${line}-${lineIndex}`}>{line}</span>)}</strong>
+                <span className="work-art-mark">{videoUrl ? "WATCH" : "FEATURE"}</span>
+              </div>
+            );
+            return (
+              <article className="work-card scroll-reveal" key={item.id}>
+                {videoUrl ? (
+                  <a className="work-video-link" href={videoUrl} target="_blank" rel="noreferrer" aria-label={`Watch ${item.title}`}>
+                    {artwork}
+                  </a>
+                ) : artwork}
+                <p className="work-category">{item.title}</p>
+                <p className="work-description">{item.description}</p>
+              </article>
+            );
+          })}
+        </div>
+      </section>
+
+      <section className="portfolio-section about-section" id="about" aria-labelledby="about-title">
+        <div className="about-image scroll-reveal">
+          <img src="/kaiina-about.jpeg" alt="Blue cinematic artwork with a silver star and the word Power" />
+          <span>CINEMATIC VISION</span>
+        </div>
+        <div className="about-copy scroll-reveal">
+          <p className="section-kicker">ABOUT ME</p>
+          <h2 id="about-title">I turn ideas into stories you can feel.</h2>
+          <p>
+            I’m Kaiina, a video director who loves bringing thoughtful ideas to life
+            through moving images. From shaping the concept to guiding the final cut,
+            I focus on clear storytelling, intentional visuals, and the small details
+            that make a film stay with you.
+          </p>
+          <a className="text-link" href="#work">EXPLORE MY WORK <span aria-hidden="true">↗</span></a>
+        </div>
+      </section>
+
+      <section className="contact-section scroll-reveal" id="contact" aria-labelledby="contact-title">
+        <p className="section-kicker">AVAILABLE FOR PROJECTS</p>
+        <h2 id="contact-title">Looking for a video director?</h2>
+        <p>Let’s talk about your idea and make something worth watching.</p>
+        <a className="contact-link" href="#home">BACK TO THE PORTFOLIO <span aria-hidden="true">↑</span></a>
+      </section>
+
+      <footer className="site-footer">
+        <button
+          className="footer-admin-link"
+          type="button"
+          onClick={() => setAdminOpen(true)}
+          aria-label="Open admin panel"
+          aria-haspopup="dialog"
+        >
+          KAIINA <span>VIDEO DIRECTOR</span>
+        </button>
+        <nav className="footer-contacts" aria-label="Social and contact links">
+          {contactLinks.map((contact) => {
+            const href = getSafeUrl(contact.url, true);
+            if (!href) return null;
+            const opensNewTab = href.startsWith("http://") || href.startsWith("https://");
+            const linkText = href.startsWith("tel:") ? href.slice(4) : contact.platform;
+            return (
+              <a
+                href={href}
+                key={contact.id}
+                aria-label={contact.label}
+                target={opensNewTab ? "_blank" : undefined}
+                rel={opensNewTab ? "noreferrer" : undefined}
+              >
+                {linkText}
+              </a>
+            );
+          })}
+        </nav>
+        <p>STORIES IN MOTION. MADE WITH PURPOSE.</p>
+      </footer>
+
+      {adminOpen && <AdminPanel onClose={() => setAdminOpen(false)} onContentUpdated={refreshContent} />}
+    </main>
+  );
+}
+
+export default App;

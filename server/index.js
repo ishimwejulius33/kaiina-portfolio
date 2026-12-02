@@ -1,0 +1,308 @@
+import "dotenv/config";
+import cookieParser from "cookie-parser";
+import crypto from "node:crypto";
+import express from "express";
+import rateLimit from "express-rate-limit";
+import helmet from "helmet";
+import mongoose from "mongoose";
+import path from "node:path";
+import { fileURLToPath } from "node:url";
+import { AdminSession, PortfolioContact, PortfolioWork } from "./models.js";
+
+const app = express();
+const port = Number(process.env.PORT) || 3001;
+const mongoUri = process.env["MONGO-URL"];
+const adminPassword = process.env.ADMIN_PASSWORD;
+const sessionCookie = "kaiina_admin_session";
+const sessionDurationMs = 8 * 60 * 60 * 1000;
+const isProduction = process.env.NODE_ENV === "production";
+
+app.disable("x-powered-by");
+app.use(helmet({ contentSecurityPolicy: false }));
+app.use(express.json({ limit: "20kb" }));
+app.use(cookieParser());
+
+const asyncRoute = (handler) => (req, res, next) => {
+  Promise.resolve(handler(req, res, next)).catch(next);
+};
+
+function hashToken(token) {
+  return crypto.createHash("sha256").update(token).digest("hex");
+}
+
+function safeEqual(left, right) {
+  const leftBuffer = Buffer.from(left);
+  const rightBuffer = Buffer.from(right);
+  return leftBuffer.length === rightBuffer.length && crypto.timingSafeEqual(leftBuffer, rightBuffer);
+}
+
+function toClientDocument(document) {
+  const { _id, __v, ...fields } = document;
+  return { ...fields, id: String(_id) };
+}
+
+function textValue(value, label, maxLength, required = true) {
+  if (typeof value !== "string") {
+    if (!required && (value === null || value === undefined || value === "")) return "";
+    throw new Error(`${label} must be text.`);
+  }
+  const text = value.trim();
+  if (required && !text) throw new Error(`${label} is required.`);
+  if (text.length > maxLength) throw new Error(`${label} must be at most ${maxLength} characters.`);
+  return text;
+}
+
+function safeUrl(value, allowContactProtocols = false) {
+  if (value === null || value === undefined || value === "") return null;
+  const text = textValue(value, "URL", 500);
+  let url;
+  try {
+    url = new URL(text);
+  } catch {
+    throw new Error("Enter a valid URL.");
+  }
+  const protocols = allowContactProtocols
+    ? ["http:", "https:", "tel:", "mailto:"]
+    : ["http:", "https:"];
+  if (!protocols.includes(url.protocol) || url.username || url.password) {
+    throw new Error("This URL protocol is not allowed.");
+  }
+  return url.href;
+}
+
+function getWorkPayload(body) {
+  return {
+    title: textValue(body?.title, "Title", 100),
+    description: textValue(body?.description ?? "", "Description", 500, false),
+    video_url: safeUrl(body?.video_url),
+  };
+}
+
+function getContactPayload(body) {
+  return {
+    platform: textValue(body?.platform, "Platform", 40),
+    label: textValue(body?.label, "Label", 80),
+    url: safeUrl(body?.url, true),
+  };
+}
+
+async function findValidSession(req) {
+  const token = req.cookies[sessionCookie];
+  if (typeof token !== "string" || token.length > 100) return null;
+  return AdminSession.findOne({
+    token_hash: hashToken(token),
+    expires_at: { $gt: new Date() },
+  });
+}
+
+const requireAdmin = asyncRoute(async (req, res, next) => {
+  if (!(await findValidSession(req))) {
+    res.status(401).json({ error: "Sign in to manage portfolio content." });
+    return;
+  }
+  next();
+});
+
+const loginLimiter = rateLimit({
+  windowMs: 15 * 60 * 1000,
+  limit: 8,
+  standardHeaders: "draft-7",
+  legacyHeaders: false,
+  message: { error: "Too many sign-in attempts. Try again in 15 minutes." },
+});
+
+app.get(
+  "/api/health",
+  (_req, res) => res.status(mongoose.connection.readyState === 1 ? 200 : 503).json({
+    status: mongoose.connection.readyState === 1 ? "ok" : "database-unavailable",
+  }),
+);
+
+app.get(
+  "/api/content",
+  asyncRoute(async (_req, res) => {
+    const [works, contacts] = await Promise.all([
+      PortfolioWork.find().sort({ sort_order: 1, created_at: 1 }).lean(),
+      PortfolioContact.find().sort({ sort_order: 1, created_at: 1 }).lean(),
+    ]);
+    res.json({
+      works: works.map(toClientDocument),
+      contacts: contacts.map(toClientDocument),
+    });
+  }),
+);
+
+app.post(
+  "/api/auth/login",
+  loginLimiter,
+  asyncRoute(async (req, res) => {
+    if (!adminPassword) {
+      res.status(503).json({ error: "Admin sign-in is not configured. Set ADMIN_PASSWORD in the server .env file." });
+      return;
+    }
+    if (typeof req.body?.password !== "string" || !safeEqual(req.body.password, adminPassword)) {
+      res.status(401).json({ error: "Incorrect password." });
+      return;
+    }
+
+    const token = crypto.randomBytes(32).toString("base64url");
+    const expiresAt = new Date(Date.now() + sessionDurationMs);
+    await AdminSession.create({ token_hash: hashToken(token), expires_at: expiresAt });
+    res.cookie(sessionCookie, token, {
+      httpOnly: true,
+      sameSite: "strict",
+      secure: isProduction,
+      expires: expiresAt,
+      path: "/",
+    });
+    res.json({ authenticated: true });
+  }),
+);
+
+app.get(
+  "/api/auth/session",
+  asyncRoute(async (req, res) => {
+    res.json({ authenticated: Boolean(await findValidSession(req)) });
+  }),
+);
+
+app.post(
+  "/api/auth/logout",
+  asyncRoute(async (req, res) => {
+    const token = req.cookies[sessionCookie];
+    if (typeof token === "string" && token.length <= 100) {
+      await AdminSession.deleteOne({ token_hash: hashToken(token) });
+    }
+    res.clearCookie(sessionCookie, { httpOnly: true, sameSite: "strict", secure: isProduction, path: "/" });
+    res.json({ authenticated: false });
+  }),
+);
+
+app.post(
+  "/api/admin/works",
+  requireAdmin,
+  asyncRoute(async (req, res) => {
+    const payload = getWorkPayload(req.body);
+    const highestOrder = await PortfolioWork.findOne().sort({ sort_order: -1 }).select("sort_order").lean();
+    const work = await PortfolioWork.create({
+      ...payload,
+      sort_order: (highestOrder?.sort_order ?? 0) + 1,
+    });
+    res.status(201).json({ work: toClientDocument(work.toObject()) });
+  }),
+);
+
+app.put(
+  "/api/admin/works/:id",
+  requireAdmin,
+  asyncRoute(async (req, res) => {
+    const work = await PortfolioWork.findByIdAndUpdate(
+      req.params.id,
+      getWorkPayload(req.body),
+      { new: true, runValidators: true },
+    ).lean();
+    if (!work) {
+      res.status(404).json({ error: "Work item not found." });
+      return;
+    }
+    res.json({ work: toClientDocument(work) });
+  }),
+);
+
+app.delete(
+  "/api/admin/works/:id",
+  requireAdmin,
+  asyncRoute(async (req, res) => {
+    const work = await PortfolioWork.findByIdAndDelete(req.params.id).lean();
+    if (!work) {
+      res.status(404).json({ error: "Work item not found." });
+      return;
+    }
+    res.json({ deleted: true });
+  }),
+);
+
+app.post(
+  "/api/admin/contacts",
+  requireAdmin,
+  asyncRoute(async (req, res) => {
+    const payload = getContactPayload(req.body);
+    const highestOrder = await PortfolioContact.findOne().sort({ sort_order: -1 }).select("sort_order").lean();
+    const contact = await PortfolioContact.create({
+      ...payload,
+      sort_order: (highestOrder?.sort_order ?? 0) + 1,
+    });
+    res.status(201).json({ contact: toClientDocument(contact.toObject()) });
+  }),
+);
+
+app.put(
+  "/api/admin/contacts/:id",
+  requireAdmin,
+  asyncRoute(async (req, res) => {
+    const contact = await PortfolioContact.findByIdAndUpdate(
+      req.params.id,
+      getContactPayload(req.body),
+      { new: true, runValidators: true },
+    ).lean();
+    if (!contact) {
+      res.status(404).json({ error: "Contact link not found." });
+      return;
+    }
+    res.json({ contact: toClientDocument(contact) });
+  }),
+);
+
+app.delete(
+  "/api/admin/contacts/:id",
+  requireAdmin,
+  asyncRoute(async (req, res) => {
+    const contact = await PortfolioContact.findByIdAndDelete(req.params.id).lean();
+    if (!contact) {
+      res.status(404).json({ error: "Contact link not found." });
+      return;
+    }
+    res.json({ deleted: true });
+  }),
+);
+
+app.use("/api", (_req, res) => res.status(404).json({ error: "API route not found." }));
+
+if (isProduction) {
+  const root = path.dirname(fileURLToPath(import.meta.url));
+  const distPath = path.resolve(root, "..", "dist");
+  app.use(express.static(distPath));
+  app.get("/{*path}", (_req, res) => res.sendFile(path.join(distPath, "index.html")));
+}
+
+app.use((error, _req, res, _next) => {
+  if (error instanceof mongoose.Error.ValidationError || error instanceof mongoose.Error.CastError) {
+    res.status(400).json({ error: error.message });
+    return;
+  }
+  if (error instanceof Error && error.message && !error.message.includes("Mongo")) {
+    res.status(400).json({ error: error.message });
+    return;
+  }
+  console.error("API request failed:", error?.name || "UnknownError");
+  res.status(500).json({ error: "The request could not be completed." });
+});
+
+async function start() {
+  if (!mongoUri) {
+    console.error("MongoDB is not configured. Add the cluster URI to MONGO-URL in .env.");
+    process.exitCode = 1;
+    return;
+  }
+
+  await mongoose.connect(mongoUri, { serverSelectionTimeoutMS: 10000 });
+  app.listen(port, isProduction ? "0.0.0.0" : "127.0.0.1", () => {
+    console.log(`Kaiina API listening on http://127.0.0.1:${port}`);
+    if (!adminPassword) console.warn("Admin sign-in is disabled until ADMIN_PASSWORD is set in .env.");
+  });
+}
+
+start().catch((error) => {
+  console.error("Could not start the API:", error?.name || "MongoDB connection error");
+  process.exitCode = 1;
+});
