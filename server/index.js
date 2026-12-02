@@ -2,6 +2,7 @@ import "dotenv/config";
 import cookieParser from "cookie-parser";
 import crypto from "node:crypto";
 import express from "express";
+import multer from "multer";
 import rateLimit from "express-rate-limit";
 import helmet from "helmet";
 import mongoose from "mongoose";
@@ -15,6 +16,8 @@ const adminPassword = process.env.ADMIN_PASSWORD;
 const sessionCookie = "kaiina_admin_session";
 const sessionDurationMs = 8 * 60 * 60 * 1000;
 const isProduction = process.env.NODE_ENV === "production";
+const maxWorkImageSize = 4 * 1024 * 1024;
+const supportedImageTypes = new Set(["image/jpeg", "image/png", "image/webp", "image/gif"]);
 let connectionPromise;
 
 export async function connectToDatabase() {
@@ -38,6 +41,18 @@ app.use(helmet({ contentSecurityPolicy: false }));
 app.use(express.json({ limit: "20kb" }));
 app.use(cookieParser());
 
+const workImageUpload = multer({
+  storage: multer.memoryStorage(),
+  limits: { fileSize: maxWorkImageSize, files: 1 },
+  fileFilter: (_req, file, callback) => {
+    if (!supportedImageTypes.has(file.mimetype)) {
+      callback(new Error("Choose a JPEG, PNG, WebP, or GIF image."));
+      return;
+    }
+    callback(null, true);
+  },
+}).single("image");
+
 const asyncRoute = (handler) => (req, res, next) => {
   Promise.resolve(handler(req, res, next)).catch(next);
 };
@@ -53,8 +68,30 @@ function safeEqual(left, right) {
 }
 
 function toClientDocument(document) {
-  const { _id, __v, ...fields } = document;
+  const { _id, __v, image_file_id, ...fields } = document;
   return { ...fields, id: String(_id) };
+}
+
+function toClientWorkDocument(document) {
+  const { _id, image_file_id } = document;
+  const imageId = image_file_id ? String(image_file_id) : null;
+  return {
+    ...toClientDocument(document),
+    image_url: imageId ? `/api/works/${_id}/image?v=${imageId}` : null,
+  };
+}
+
+function getWorkImageBucket() {
+  return new mongoose.mongo.GridFSBucket(mongoose.connection.db, { bucketName: "portfolio_work_images" });
+}
+
+async function removeWorkImage(bucket, fileId, message) {
+  if (!fileId) return;
+  try {
+    await bucket.delete(fileId);
+  } catch (error) {
+    console.error(message, error?.name || "MongoDB error");
+  }
 }
 
 function textValue(value, label, maxLength, required = true) {
@@ -142,9 +179,42 @@ app.get(
       PortfolioContact.find().sort({ sort_order: 1, created_at: 1 }).lean(),
     ]);
     res.json({
-      works: works.map(toClientDocument),
+      works: works.map(toClientWorkDocument),
       contacts: contacts.map(toClientDocument),
     });
+  }),
+);
+
+app.get(
+  "/api/works/:id/image",
+  asyncRoute(async (req, res, next) => {
+    const work = await PortfolioWork.findById(req.params.id).select("image_file_id").lean();
+    if (!work?.image_file_id) {
+      res.status(404).json({ error: "Work image not found." });
+      return;
+    }
+
+    const bucket = getWorkImageBucket();
+    const file = await bucket.find({ _id: work.image_file_id }).next();
+    if (!file) {
+      res.status(404).json({ error: "Work image not found." });
+      return;
+    }
+
+    res.set({
+      "Cache-Control": "public, max-age=31536000, immutable",
+      "Content-Type": file.metadata?.contentType || "application/octet-stream",
+      "X-Content-Type-Options": "nosniff",
+    });
+    const download = bucket.openDownloadStream(file._id);
+    download.on("error", (error) => {
+      if (res.headersSent) {
+        res.destroy(error);
+      } else {
+        next(error);
+      }
+    });
+    download.pipe(res);
   }),
 );
 
@@ -204,7 +274,58 @@ app.post(
       ...payload,
       sort_order: (highestOrder?.sort_order ?? 0) + 1,
     });
-    res.status(201).json({ work: toClientDocument(work.toObject()) });
+    res.status(201).json({ work: toClientWorkDocument(work.toObject()) });
+  }),
+);
+
+app.post(
+  "/api/admin/works/:id/image",
+  requireAdmin,
+  workImageUpload,
+  asyncRoute(async (req, res) => {
+    if (!req.file) {
+      res.status(400).json({ error: "Choose an image to upload." });
+      return;
+    }
+
+    const work = await PortfolioWork.findById(req.params.id).select("image_file_id").lean();
+    if (!work) {
+      res.status(404).json({ error: "Work item not found." });
+      return;
+    }
+
+    const bucket = getWorkImageBucket();
+    const newImageId = await new Promise((resolve, reject) => {
+      const upload = bucket.openUploadStream("portfolio-work-image", {
+        metadata: { contentType: req.file.mimetype },
+      });
+      upload.once("error", reject);
+      upload.once("finish", () => resolve(upload.id));
+      upload.end(req.file.buffer);
+    });
+
+    let updatedWork;
+    try {
+      updatedWork = await PortfolioWork.findByIdAndUpdate(
+        req.params.id,
+        { image_file_id: newImageId },
+        { new: true, runValidators: true },
+      ).lean();
+    } catch (error) {
+      await removeWorkImage(bucket, newImageId, "Could not clean up an unused work image:");
+      throw error;
+    }
+
+    if (!updatedWork) {
+      await removeWorkImage(bucket, newImageId, "Could not clean up an unused work image:");
+      res.status(404).json({ error: "Work item not found." });
+      return;
+    }
+
+    if (work.image_file_id) {
+      await removeWorkImage(bucket, work.image_file_id, "Could not remove the previous work image:");
+    }
+    res.json({ work: toClientWorkDocument(updatedWork) });
   }),
 );
 
@@ -221,7 +342,7 @@ app.put(
       res.status(404).json({ error: "Work item not found." });
       return;
     }
-    res.json({ work: toClientDocument(work) });
+    res.json({ work: toClientWorkDocument(work) });
   }),
 );
 
@@ -233,6 +354,9 @@ app.delete(
     if (!work) {
       res.status(404).json({ error: "Work item not found." });
       return;
+    }
+    if (work.image_file_id) {
+      await removeWorkImage(getWorkImageBucket(), work.image_file_id, "Could not remove the deleted work image:");
     }
     res.json({ deleted: true });
   }),
@@ -292,6 +416,10 @@ if (isProduction) {
 }
 
 app.use((error, _req, res, _next) => {
+  if (error instanceof multer.MulterError && error.code === "LIMIT_FILE_SIZE") {
+    res.status(413).json({ error: "Work images must be 4 MB or smaller." });
+    return;
+  }
   if (error instanceof mongoose.Error.ValidationError || error instanceof mongoose.Error.CastError) {
     res.status(400).json({ error: error.message });
     return;

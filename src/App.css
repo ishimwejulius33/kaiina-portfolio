@@ -153,6 +153,9 @@ a { color: inherit; text-decoration: none; }
 .work-card { min-width: 0; }
 .work-art { min-height: clamp(180px, 23vw, 320px); position: relative; display: flex; flex-direction: column; justify-content: space-between; padding: clamp(14px, 2vw, 24px); overflow: hidden; border-radius: 12px; color: white; isolation: isolate; }
 .work-art::before, .work-art::after { position: absolute; z-index: -1; content: ""; }
+.work-art-image { position: absolute; z-index: -2; inset: 0; width: 100%; height: 100%; object-fit: cover; }
+.work-art-photo-overlay { position: absolute; z-index: -1; inset: 0; background: linear-gradient(180deg, rgba(3,14,34,.1), rgba(3,14,34,.72)); }
+.work-art--photo { color: white; }
 .work-art::before { width: 68%; aspect-ratio: 1; right: -14%; bottom: -34%; border: 1px solid rgba(255,255,255,.32); border-radius: 50%; box-shadow: 0 0 0 24px rgba(255,255,255,.04), 0 0 0 48px rgba(255,255,255,.04); }
 .work-art::after { width: 42%; height: 1px; right: 12%; top: 42%; background: rgba(255,255,255,.5); transform: rotate(-35deg); }
 .work-art--production { background: linear-gradient(135deg, #061d49, #174b98 65%, #5882ba); }
@@ -244,6 +247,9 @@ a { color: inherit; text-decoration: none; }
 .admin-list { display: grid; gap: 8px; margin-top: 22px; }
 .admin-list-item { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 11px; border: 1px solid #dce3ec; border-radius: 7px; background: var(--surface); }
 .admin-list-item > div:first-child { min-width: 0; }
+.admin-work-summary { display: flex; align-items: center; gap: 10px; }
+.admin-work-image-thumbnail { width: 52px; height: 42px; flex: 0 0 52px; border-radius: 4px; object-fit: cover; }
+.admin-work-image-preview { width: min(100%, 260px); max-height: 180px; border: 1px solid #cbd5e2; border-radius: 7px; object-fit: cover; }
 .admin-list-item strong { color: var(--navy); font-size: 11px; }
 .admin-list-item p { overflow-wrap: anywhere; margin: 4px 0 0; color: #64748a; font-size: 10px; line-height: 1.45; }
 .admin-item-actions { flex: 0 0 auto; }

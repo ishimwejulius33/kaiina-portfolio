@@ -133,7 +133,13 @@ function App() {
             const videoUrl = item.video_url ? getSafeUrl(item.video_url) : null;
             const style = ["production", "cinematography", "direction"][index % 3];
             const artwork = (
-              <div className={`work-art work-art--${style}`} aria-hidden="true">
+              <div className={`work-art work-art--${style}${item.image_url ? " work-art--photo" : ""}`} aria-hidden="true">
+                {item.image_url && (
+                  <>
+                    <img className="work-art-image" src={item.image_url} alt="" loading="lazy" />
+                    <span className="work-art-photo-overlay" />
+                  </>
+                )}
                 <span className="work-art-number">{String(index + 1).padStart(2, "0")} / KAIINA</span>
                 <strong>{item.title.split(/\s+/).slice(0, 3).map((line, lineIndex) => <span key={`${line}-${lineIndex}`}>{line}</span>)}</strong>
                 <span className="work-art-mark">{videoUrl ? "WATCH" : "FEATURE"}</span>

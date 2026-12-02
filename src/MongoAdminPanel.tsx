@@ -1,4 +1,4 @@
-import { useEffect, useState, type FormEvent } from "react";
+import { useEffect, useState, type ChangeEvent, type FormEvent } from "react";
 import { apiRequest } from "./api";
 import type { ContactLink, WorkItem } from "./siteContent";
 import { getSafeUrl } from "./siteContent";
@@ -22,6 +22,8 @@ interface WorkDraft {
 
 const emptyContact: ContactDraft = { platform: "", label: "", url: "" };
 const emptyWork: WorkDraft = { title: "", description: "", video_url: "" };
+const maxWorkImageSize = 4 * 1024 * 1024;
+const supportedImageTypes = new Set(["image/jpeg", "image/png", "image/webp", "image/gif"]);
 
 function errorText(error: unknown): string {
   return error instanceof Error ? error.message : "An unexpected error occurred.";
@@ -36,12 +38,26 @@ function MongoAdminPanel({ onClose, onContentUpdated }: AdminPanelProps) {
   const [works, setWorks] = useState<WorkItem[]>([]);
   const [contactDraft, setContactDraft] = useState<ContactDraft>(emptyContact);
   const [workDraft, setWorkDraft] = useState<WorkDraft>(emptyWork);
+  const [workImageFile, setWorkImageFile] = useState<File | null>(null);
+  const [workImagePreview, setWorkImagePreview] = useState<string | null>(null);
+  const [imageInputKey, setImageInputKey] = useState(0);
   const [editingContactId, setEditingContactId] = useState<string | null>(null);
   const [editingWorkId, setEditingWorkId] = useState<string | null>(null);
   const [loadingContent, setLoadingContent] = useState(false);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
   const [success, setSuccess] = useState("");
+
+  useEffect(() => {
+    if (!workImageFile) {
+      setWorkImagePreview(null);
+      return;
+    }
+
+    const previewUrl = URL.createObjectURL(workImageFile);
+    setWorkImagePreview(previewUrl);
+    return () => URL.revokeObjectURL(previewUrl);
+  }, [workImageFile]);
 
   useEffect(() => {
     const handleKeyDown = (event: KeyboardEvent) => {
@@ -184,23 +200,46 @@ function MongoAdminPanel({ onClose, onContentUpdated }: AdminPanelProps) {
     setSaving(true);
     setError("");
     setSuccess("");
-    const payload = {
-      title: workDraft.title.trim(),
-      description: workDraft.description.trim(),
-      video_url: videoUrl || null,
-    };
+    let workDetailsSaved = false;
+    let imageUploaded = !workImageFile;
 
     try {
+      const payload = {
+        title: workDraft.title.trim(),
+        description: workDraft.description.trim(),
+        video_url: videoUrl || null,
+      };
       const path = editingWorkId ? `admin/works/${editingWorkId}` : "admin/works";
-      await apiRequest(path, {
+      const result = await apiRequest<{ work: WorkItem }>(path, {
         method: editingWorkId ? "PUT" : "POST",
         body: JSON.stringify(payload),
       });
+      workDetailsSaved = true;
+      const savedWorkId = editingWorkId || result.work.id;
+      setEditingWorkId(savedWorkId);
+      if (workImageFile) {
+        const formData = new FormData();
+        formData.append("image", workImageFile);
+        await apiRequest(`admin/works/${savedWorkId}/image`, {
+          method: "POST",
+          body: formData,
+        });
+        imageUploaded = true;
+      }
       setWorkDraft(emptyWork);
       setEditingWorkId(null);
+      setWorkImageFile(null);
+      setImageInputKey((key) => key + 1);
       await refreshAfterSave("Work item saved.");
     } catch (saveError: unknown) {
-      setError(`Could not save this work item: ${errorText(saveError)}`);
+      const message = errorText(saveError);
+      setError(
+        !workDetailsSaved
+          ? `Could not save this work item: ${message}`
+          : !imageUploaded
+            ? `Work details saved, but the image could not be uploaded: ${message}`
+            : `Work saved, but the portfolio could not refresh: ${message}`,
+      );
     } finally {
       setSaving(false);
     }
@@ -246,6 +285,8 @@ function MongoAdminPanel({ onClose, onContentUpdated }: AdminPanelProps) {
 
   const beginEditWork = (work: WorkItem) => {
     setEditingWorkId(work.id);
+    setWorkImageFile(null);
+    setImageInputKey((key) => key + 1);
     setWorkDraft({
       title: work.title,
       description: work.description,
@@ -255,6 +296,31 @@ function MongoAdminPanel({ onClose, onContentUpdated }: AdminPanelProps) {
     setError("");
     setSuccess("");
   };
+
+  const selectWorkImage = (event: ChangeEvent<HTMLInputElement>) => {
+    const file = event.currentTarget.files?.[0] ?? null;
+    if (!file) {
+      setWorkImageFile(null);
+      return;
+    }
+    if (!supportedImageTypes.has(file.type)) {
+      setError("Choose a JPEG, PNG, WebP, or GIF image.");
+      setWorkImageFile(null);
+      setImageInputKey((key) => key + 1);
+      return;
+    }
+    if (file.size > maxWorkImageSize) {
+      setError("Choose an image no larger than 4 MB.");
+      setWorkImageFile(null);
+      setImageInputKey((key) => key + 1);
+      return;
+    }
+    setError("");
+    setWorkImageFile(file);
+  };
+
+  const editingWork = works.find((work) => work.id === editingWorkId);
+  const visibleWorkImage = workImagePreview || editingWork?.image_url;
 
   const panelContent = !sessionChecked ? (
     <p className="admin-waiting">Checking sign-in…</p>
@@ -305,15 +371,34 @@ function MongoAdminPanel({ onClose, onContentUpdated }: AdminPanelProps) {
               Video URL (optional)
               <input type="url" placeholder="https://…" value={workDraft.video_url} onChange={(event) => setWorkDraft({ ...workDraft, video_url: event.target.value })} />
             </label>
+            <label>
+              Work image (optional, max 4 MB)
+              <input
+                key={imageInputKey}
+                type="file"
+                accept="image/jpeg,image/png,image/webp,image/gif"
+                onChange={selectWorkImage}
+              />
+            </label>
+            {visibleWorkImage && (
+              <img
+                className="admin-work-image-preview"
+                src={visibleWorkImage}
+                alt={`${workDraft.title || "Work"} preview`}
+              />
+            )}
             <div className="admin-form-actions">
               <button className="admin-primary" type="submit" disabled={saving}>{saving ? "SAVING…" : editingWorkId ? "UPDATE WORK" : "ADD WORK"}</button>
-              {editingWorkId && <button className="admin-secondary" type="button" onClick={() => { setEditingWorkId(null); setWorkDraft(emptyWork); }}>CANCEL</button>}
+              {editingWorkId && <button className="admin-secondary" type="button" onClick={() => { setEditingWorkId(null); setWorkDraft(emptyWork); setWorkImageFile(null); setImageInputKey((key) => key + 1); }}>CANCEL</button>}
             </div>
           </form>
           <div className="admin-list" aria-label="Saved work items">
             {works.map((work) => (
               <article className="admin-list-item" key={work.id}>
-                <div><strong>{work.title}</strong><p>{work.video_url || "No video URL set"}</p></div>
+                <div className="admin-work-summary">
+                  {work.image_url && <img className="admin-work-image-thumbnail" src={work.image_url} alt="" />}
+                  <div><strong>{work.title}</strong><p>{work.video_url || "No video URL set"}</p></div>
+                </div>
                 <div className="admin-item-actions">
                   <button type="button" onClick={() => beginEditWork(work)}>EDIT</button>
                   <button type="button" onClick={() => deleteWork(work)} disabled={saving}>DELETE</button>

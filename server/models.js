@@ -4,6 +4,7 @@ const workSchema = new mongoose.Schema({
   title: { type: String, required: true, trim: true, maxlength: 100 },
   description: { type: String, default: "", trim: true, maxlength: 500 },
   video_url: { type: String, default: null, maxlength: 500 },
+  image_file_id: { type: mongoose.Schema.Types.ObjectId, default: null },
   sort_order: { type: Number, required: true, default: 0 },
   created_at: { type: Date, required: true, default: Date.now },
 });

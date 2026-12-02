@@ -3,6 +3,7 @@ export interface WorkItem {
   title: string;
   description: string;
   video_url: string | null;
+  image_url: string | null;
   sort_order: number;
   created_at: string;
 }
@@ -22,6 +23,7 @@ export const defaultWorkItems: WorkItem[] = [
     title: "Video Production",
     description: "From the first idea through the final cut, every detail serves the story.",
     video_url: null,
+    image_url: null,
     sort_order: 1,
     created_at: "",
   },
@@ -30,6 +32,7 @@ export const defaultWorkItems: WorkItem[] = [
     title: "Cinematography",
     description: "Intentional framing and light that make each moment feel memorable.",
     video_url: null,
+    image_url: null,
     sort_order: 2,
     created_at: "",
   },
@@ -38,6 +41,7 @@ export const defaultWorkItems: WorkItem[] = [
     title: "Creative Direction",
     description: "A clear creative vision that brings the message and visuals together.",
     video_url: null,
+    image_url: null,
     sort_order: 3,
     created_at: "",
   },
