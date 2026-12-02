@@ -9,7 +9,18 @@ export async function apiRequest<T>(path: string, init: RequestInit = {}): Promi
     headers,
     credentials: "same-origin",
   });
-  const result = (await response.json()) as T & { error?: string };
+  const contentType = response.headers.get("content-type") || "";
+  if (!contentType.toLowerCase().includes("json")) {
+    throw new Error(
+      `The API returned ${contentType || "an unknown content type"} instead of JSON (HTTP ${response.status}). Check that the Vercel API function is deployed.`,
+    );
+  }
+  let result: T & { error?: string };
+  try {
+    result = (await response.json()) as T & { error?: string };
+  } catch {
+    throw new Error(`The API returned invalid JSON (HTTP ${response.status}). Check the deployed API function.`);
+  }
   if (!response.ok) {
     throw new Error(result.error || `Request failed with status ${response.status}.`);
   }

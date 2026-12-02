@@ -11,11 +11,27 @@ import { AdminSession, PortfolioContact, PortfolioWork } from "./models.js";
 
 const app = express();
 const port = Number(process.env.PORT) || 3001;
-const mongoUri = process.env["MONGO_DB"];
 const adminPassword = process.env.ADMIN_PASSWORD;
 const sessionCookie = "kaiina_admin_session";
 const sessionDurationMs = 8 * 60 * 60 * 1000;
 const isProduction = process.env.NODE_ENV === "production";
+let connectionPromise;
+
+export async function connectToDatabase() {
+  const mongoUri = process.env.MONGO_URL || process.env["MONGO-URL"] || process.env.MONGO_DB;
+  if (!mongoUri) {
+    throw new Error("MongoDB is not configured. Set MONGO_URL in the deployment environment.");
+  }
+  if (mongoose.connection.readyState === 1) return;
+  if (!connectionPromise) {
+    connectionPromise = mongoose.connect(mongoUri, { serverSelectionTimeoutMS: 10000 }).then(() => undefined);
+  }
+  try {
+    await connectionPromise;
+  } finally {
+    connectionPromise = undefined;
+  }
+}
 
 app.disable("x-powered-by");
 app.use(helmet({ contentSecurityPolicy: false }));
@@ -288,21 +304,19 @@ app.use((error, _req, res, _next) => {
   res.status(500).json({ error: "The request could not be completed." });
 });
 
-async function start() {
-  if (!mongoUri) {
-    console.error("MongoDB is not configured. Add the cluster URI to MONGO-URL in .env.");
-    process.exitCode = 1;
-    return;
-  }
+export { app };
 
-  await mongoose.connect(mongoUri, { serverSelectionTimeoutMS: 10000 });
+async function start() {
+  await connectToDatabase();
   app.listen(port, isProduction ? "0.0.0.0" : "127.0.0.1", () => {
     console.log(`Kaiina API listening on http://127.0.0.1:${port}`);
     if (!adminPassword) console.warn("Admin sign-in is disabled until ADMIN_PASSWORD is set in .env.");
   });
 }
 
-start().catch((error) => {
-  console.error("Could not start the API:", error?.name || "MongoDB connection error");
-  process.exitCode = 1;
-});
+if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
+  start().catch((error) => {
+    console.error("Could not start the API:", error?.name || "MongoDB connection error");
+    process.exitCode = 1;
+  });
+}

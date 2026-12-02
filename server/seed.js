@@ -36,8 +36,8 @@ const defaultContacts = [
 ];
 
 async function seed() {
-  const mongoUri = process.env["MONGO-URL"];
-  if (!mongoUri) throw new Error("Add the cluster URI to MONGO-URL in .env.");
+  const mongoUri = process.env.MONGO_URL || process.env["MONGO-URL"] || process.env.MONGO_DB;
+  if (!mongoUri) throw new Error("Add the cluster URI to MONGO_URL in .env.");
 
   await mongoose.connect(mongoUri, { serverSelectionTimeoutMS: 10000 });
   const [workCount, contactCount] = await Promise.all([
