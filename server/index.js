@@ -11,7 +11,7 @@ import { AdminSession, PortfolioContact, PortfolioWork } from "./models.js";
 
 const app = express();
 const port = Number(process.env.PORT) || 3001;
-const mongoUri = process.env["MONGO-URL"];
+const mongoUri = process.env["MONGO_DB"];
 const adminPassword = process.env.ADMIN_PASSWORD;
 const sessionCookie = "kaiina_admin_session";
 const sessionDurationMs = 8 * 60 * 60 * 1000;
