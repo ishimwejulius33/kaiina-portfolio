@@ -50,6 +50,19 @@ function App() {
       },
       { threshold: 0.14 },
     );
+    const marquee = document.querySelector<HTMLElement>(".work-marquee");
+    const marqueeObserver = new IntersectionObserver(
+      (entries) => {
+        entries.forEach((entry) => {
+          entry.target.classList.toggle("is-offscreen", !entry.isIntersecting);
+        });
+      },
+      { rootMargin: "100px 0px" },
+    );
+    if (marquee) {
+      marquee.classList.add("is-offscreen");
+      marqueeObserver.observe(marquee);
+    }
     const observeItem = (item: HTMLElement) => {
       if (observedItems.has(item)) return;
       observedItems.add(item);
@@ -74,9 +87,61 @@ function App() {
     return () => {
       contentObserver.disconnect();
       observer.disconnect();
+      marqueeObserver.disconnect();
       document.documentElement.classList.remove("has-scroll-reveal");
     };
   }, []);
+
+  const renderWorkCard = (item: WorkItem, index: number, duplicate = false) => {
+    const videoUrl = item.video_url ? getSafeUrl(item.video_url) : null;
+    const style = ["production", "cinematography", "direction"][index % 3];
+    const artwork = (
+      <div className={`work-art work-art--${style}${item.image_url ? " work-art--photo" : ""}`} aria-hidden="true">
+        {item.image_url && (
+          <>
+            <img className="work-art-image" src={item.image_url} alt="" loading="lazy" decoding="async" />
+            <span className="work-art-photo-overlay" />
+          </>
+        )}
+        <span className="work-art-number">{String(index + 1).padStart(2, "0")} / KAIINA</span>
+        <strong>{item.title.split(/\s+/).slice(0, 3).map((line, lineIndex) => <span key={`${line}-${lineIndex}`}>{line}</span>)}</strong>
+        <span className="work-art-mark">{videoUrl ? "WATCH" : "FEATURE"}</span>
+      </div>
+    );
+
+    return (
+      <article className={`work-card${duplicate ? "" : " scroll-reveal"}`} key={`${duplicate ? "duplicate" : "original"}-${item.id}`}>
+        {videoUrl ? (
+          <a
+            className="work-video-link"
+            href={videoUrl}
+            target="_blank"
+            rel="noreferrer"
+            aria-label={duplicate ? undefined : `Watch ${item.title}`}
+            aria-hidden={duplicate ? "true" : undefined}
+            tabIndex={duplicate ? -1 : undefined}
+          >
+            {artwork}
+          </a>
+        ) : artwork}
+        <p className="work-category">{item.title}</p>
+        <p className="work-description">{item.description}</p>
+        {videoUrl && (
+          <a
+            className="work-video-cta"
+            href={videoUrl}
+            target="_blank"
+            rel="noreferrer"
+            aria-label={duplicate ? undefined : `Watch ${item.title} on YouTube`}
+            aria-hidden={duplicate ? "true" : undefined}
+            tabIndex={duplicate ? -1 : undefined}
+          >
+            Watch on YouTube
+          </a>
+        )}
+      </article>
+    );
+  };
 
   return (
     <main className="page-shell" id="home">
@@ -116,6 +181,8 @@ function App() {
             className="portrait"
             src="/kaiina-portrait.png"
             alt="Kaiina filming with a camera and stabilizer"
+            fetchPriority="high"
+            decoding="async"
           />
 
           <aside className="services" aria-label="Video production services">
@@ -146,46 +213,24 @@ function App() {
 
         {contentError && <p className="content-error" role="alert">{contentError}</p>}
 
-        <div className="work-grid">
-          {workItems.map((item, index) => {
-            const videoUrl = item.video_url ? getSafeUrl(item.video_url) : null;
-            const style = ["production", "cinematography", "direction"][index % 3];
-            const artwork = (
-              <div className={`work-art work-art--${style}${item.image_url ? " work-art--photo" : ""}`} aria-hidden="true">
-                {item.image_url && (
-                  <>
-                    <img className="work-art-image" src={item.image_url} alt="" loading="lazy" />
-                    <span className="work-art-photo-overlay" />
-                  </>
-                )}
-                <span className="work-art-number">{String(index + 1).padStart(2, "0")} / KAIINA</span>
-                <strong>{item.title.split(/\s+/).slice(0, 3).map((line, lineIndex) => <span key={`${line}-${lineIndex}`}>{line}</span>)}</strong>
-                <span className="work-art-mark">{videoUrl ? "WATCH" : "FEATURE"}</span>
-              </div>
-            );
-            return (
-              <article className="work-card scroll-reveal" key={item.id}>
-                {videoUrl ? (
-                  <a className="work-video-link" href={videoUrl} target="_blank" rel="noreferrer" aria-label={`Watch ${item.title}`}>
-                    {artwork}
-                  </a>
-                ) : artwork}
-                <p className="work-category">{item.title}</p>
-                <p className="work-description">{item.description}</p>
-                {videoUrl && (
-                  <a className="work-video-cta" href={videoUrl} target="_blank" rel="noreferrer">
-                    Watch on YouTube
-                  </a>
-                )}
-              </article>
-            );
-          })}
+        <div className="work-marquee">
+          <div className="work-track">
+            <div className="work-group">{workItems.map((item, index) => renderWorkCard(item, index))}</div>
+            <div className="work-group" aria-hidden="true">
+              {workItems.map((item, index) => renderWorkCard(item, index, true))}
+            </div>
+          </div>
         </div>
       </section>
 
       <section className="portfolio-section about-section" id="about" aria-labelledby="about-title">
         <div className="about-image scroll-reveal">
-          <img src="/kaiina-about.jpeg" alt="Blue cinematic artwork with a silver star and the word Power" />
+          <img
+            src="/kaiina-about.jpeg"
+            alt="Blue cinematic artwork with a silver star and the word Power"
+            loading="lazy"
+            decoding="async"
+          />
           <span>CINEMATIC VISION</span>
         </div>
         <div className="about-copy scroll-reveal">
