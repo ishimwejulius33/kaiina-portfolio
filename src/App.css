@@ -147,10 +147,12 @@ a { color: inherit; text-decoration: none; }
 .section-heading h2, .about-copy h2, .contact-section h2 { margin: 0; color: var(--navy); font-size: clamp(30px, 5vw, 62px); line-height: .98; font-weight: 900; letter-spacing: -.055em; }
 .section-heading > p:last-child { max-width: 530px; margin: 15px 0 0; color: #53647b; font-size: 13px; line-height: 1.7; }
 
-.work-marquee { width: 100%; overflow: hidden; }
+.work-marquee { width: 100%; overflow-x: auto; overflow-y: hidden; cursor: grab; scrollbar-width: none; scroll-snap-type: x proximity; touch-action: pan-x; user-select: none; }
+.work-marquee::-webkit-scrollbar { display: none; }
+.work-marquee.is-dragging { cursor: grabbing; scroll-snap-type: none; }
 .work-track { display: flex; width: max-content; gap: clamp(12px, 2vw, 24px); }
 .work-group { display: flex; flex: 0 0 auto; gap: clamp(12px, 2vw, 24px); }
-.work-card { width: clamp(280px, 31vw, 420px); min-width: 0; }
+.work-card { width: clamp(280px, 31vw, 420px); min-width: 0; scroll-snap-align: start; }
 .work-art { min-height: clamp(180px, 23vw, 320px); position: relative; display: flex; flex-direction: column; justify-content: space-between; padding: clamp(14px, 2vw, 24px); overflow: hidden; border-radius: 12px; color: white; isolation: isolate; }
 .work-art::before, .work-art::after { position: absolute; z-index: -1; content: ""; }
 .work-art-image { position: absolute; z-index: -2; inset: 0; width: 100%; height: 100%; object-fit: cover; }
@@ -259,10 +261,7 @@ a { color: inherit; text-decoration: none; }
 
 @media (prefers-reduced-motion: no-preference) {
   html { scroll-behavior: smooth; }
-  .work-track { animation: work-marquee 30s linear infinite; }
-  .work-marquee.is-offscreen .work-track { animation-play-state: paused; }
-  .work-marquee:hover .work-track,
-  .work-marquee:focus-within .work-track { animation-play-state: paused; }
+
   .topbar { animation: fade-down .55s ease-out .12s both; }
 
   .giant-title {
@@ -336,11 +335,7 @@ a { color: inherit; text-decoration: none; }
     from { opacity: 0; transform: translateY(28px); }
     to { opacity: 1; transform: translateY(0); }
   }
-
-  @keyframes work-marquee {
-    from { transform: translateX(0); }
-    to { transform: translateX(calc(-50% - clamp(6px, 1vw, 12px))); }
-  }
+  
 }
 
 @media (max-width: 760px) {

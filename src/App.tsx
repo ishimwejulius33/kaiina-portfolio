@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import AdminPanel from "./MongoAdminPanel";
 import { apiRequest } from "./api";
 import { defaultContactLinks, defaultWorkItems, getSafeUrl } from "./siteContent";
@@ -15,6 +15,7 @@ function App() {
   const [contactLinks, setContactLinks] = useState<ContactLink[]>(defaultContactLinks);
   const [contentError, setContentError] = useState("");
   const [adminOpen, setAdminOpen] = useState(false);
+  const workMarqueeRef = useRef<HTMLDivElement>(null);
 
   const refreshContent = useCallback(async () => {
     try {
@@ -34,6 +35,100 @@ function App() {
   useEffect(() => {
     void refreshContent();
   }, [refreshContent]);
+
+  useEffect(() => {
+    const marquee = workMarqueeRef.current;
+    if (!marquee || window.matchMedia("(prefers-reduced-motion: reduce)").matches) return;
+
+    const firstGroup = marquee.querySelector<HTMLElement>(".work-group");
+    if (!firstGroup) return;
+
+    let animationFrame = 0;
+    let previousTime = 0;
+    let paused = false;
+    let inViewport = true;
+    let dragStartX = 0;
+    let dragStartScroll = 0;
+    let dragging = false;
+
+    const getLoopWidth = () => {
+      const track = marquee.querySelector<HTMLElement>(".work-track");
+      const gap = track ? parseFloat(getComputedStyle(track).columnGap) || 0 : 0;
+      return firstGroup.getBoundingClientRect().width + gap;
+    };
+
+    const loop = (time: number) => {
+      if (!paused && inViewport && !document.hidden) {
+        if (previousTime) {
+          const elapsed = Math.min(time - previousTime, 32);
+          marquee.scrollLeft += elapsed * 0.035;
+          const loopWidth = getLoopWidth();
+          if (marquee.scrollLeft >= loopWidth) marquee.scrollLeft -= loopWidth;
+          if (marquee.scrollLeft < 0) marquee.scrollLeft += loopWidth;
+        }
+        previousTime = time;
+      } else {
+        previousTime = 0;
+      }
+      animationFrame = window.requestAnimationFrame(loop);
+    };
+
+    const pause = () => { paused = true; };
+    const resume = () => { if (!dragging) paused = false; };
+    const onVisibilityChange = (entries: IntersectionObserverEntry[]) => {
+      inViewport = entries[0]?.isIntersecting ?? true;
+    };
+    const viewportObserver = new IntersectionObserver(onVisibilityChange, { threshold: 0.12 });
+    viewportObserver.observe(marquee);
+
+    const onPointerDown = (event: PointerEvent) => {
+      if ((event.target as HTMLElement).closest("a, button")) return;
+      dragging = true;
+      dragStartX = event.clientX;
+      dragStartScroll = marquee.scrollLeft;
+      paused = true;
+      marquee.setPointerCapture(event.pointerId);
+      marquee.classList.add("is-dragging");
+    };
+    const onPointerMove = (event: PointerEvent) => {
+      if (!dragging) return;
+      const nextScroll = dragStartScroll - (event.clientX - dragStartX);
+      const loopWidth = getLoopWidth();
+      if (nextScroll >= loopWidth) marquee.scrollLeft = nextScroll - loopWidth;
+      else if (nextScroll < 0) marquee.scrollLeft = nextScroll + loopWidth;
+      else marquee.scrollLeft = nextScroll;
+    };
+    const onPointerUp = (event: PointerEvent) => {
+      if (!dragging) return;
+      dragging = false;
+      paused = false;
+      marquee.classList.remove("is-dragging");
+      if (marquee.hasPointerCapture(event.pointerId)) marquee.releasePointerCapture(event.pointerId);
+    };
+
+    marquee.addEventListener("mouseenter", pause);
+    marquee.addEventListener("mouseleave", resume);
+    marquee.addEventListener("focusin", pause);
+    marquee.addEventListener("focusout", resume);
+    marquee.addEventListener("pointerdown", onPointerDown);
+    marquee.addEventListener("pointermove", onPointerMove);
+    marquee.addEventListener("pointerup", onPointerUp);
+    marquee.addEventListener("pointercancel", onPointerUp);
+    animationFrame = window.requestAnimationFrame(loop);
+
+    return () => {
+      window.cancelAnimationFrame(animationFrame);
+      viewportObserver.disconnect();
+      marquee.removeEventListener("mouseenter", pause);
+      marquee.removeEventListener("mouseleave", resume);
+      marquee.removeEventListener("focusin", pause);
+      marquee.removeEventListener("focusout", resume);
+      marquee.removeEventListener("pointerdown", onPointerDown);
+      marquee.removeEventListener("pointermove", onPointerMove);
+      marquee.removeEventListener("pointerup", onPointerUp);
+      marquee.removeEventListener("pointercancel", onPointerUp);
+    };
+  }, [workItems]);
 
   useEffect(() => {
     if (!("IntersectionObserver" in window)) return;
@@ -213,7 +308,7 @@ function App() {
 
         {contentError && <p className="content-error" role="alert">{contentError}</p>}
 
-        <div className="work-marquee">
+        <div className="work-marquee" ref={workMarqueeRef} aria-label="Stories made to move">
           <div className="work-track">
             <div className="work-group">{workItems.map((item, index) => renderWorkCard(item, index))}</div>
             <div className="work-group" aria-hidden="true">
