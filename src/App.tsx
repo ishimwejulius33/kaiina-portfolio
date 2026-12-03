@@ -16,6 +16,31 @@ function App() {
   const [contentError, setContentError] = useState("");
   const [adminOpen, setAdminOpen] = useState(false);
   const workMarqueeRef = useRef<HTMLDivElement>(null);
+  const crownVideoRef = useRef<HTMLVideoElement>(null);
+
+  useEffect(() => {
+    const video = crownVideoRef.current;
+    if (!video) return;
+
+    const startPlayback = () => {
+      if (!video.paused) return;
+      void video.play().catch((playError: unknown) => {
+        console.error("Could not start the hero crown video.", playError);
+      });
+    };
+    const reportPlaybackError = () => {
+      console.error("Could not load the hero crown video.", video.error);
+    };
+
+    video.addEventListener("canplay", startPlayback);
+    video.addEventListener("error", reportPlaybackError);
+    if (video.readyState >= HTMLMediaElement.HAVE_FUTURE_DATA) startPlayback();
+
+    return () => {
+      video.removeEventListener("canplay", startPlayback);
+      video.removeEventListener("error", reportPlaybackError);
+    };
+  }, []);
 
   const refreshContent = useCallback(async () => {
     try {
@@ -272,13 +297,28 @@ function App() {
             </p>
           </div>
 
-          <img
-            className="portrait"
-            src="/kaiina-portrait.png"
-            alt="Kaiina filming with a camera and stabilizer"
-            fetchPriority="high"
-            decoding="async"
-          />
+          <svg className="hero-filters" aria-hidden="true" focusable="false">
+            <filter id="crown-tint">
+              <feGaussianBlur in="SourceGraphic" stdDeviation="0.3" result="soft-crown" />
+              <feColorMatrix
+                in="soft-crown"
+                type="matrix"
+                values="0.56 0.16 0.08 0 0.04 0.52 0.22 0.13 0 0.04 0.43 0.20 0.28 0 0.05 2.8 2.8 2.8 0 -0.1"
+              />
+            </filter>
+          </svg>
+          <video
+            className="hero-crown"
+            ref={crownVideoRef}
+            autoPlay
+            loop
+            muted
+            playsInline
+            preload="auto"
+            aria-hidden="true"
+          >
+            <source src="/crown.mp4" type="video/mp4" />
+          </video>
 
           <aside className="services" aria-label="Video production services">
             {services.map((service) => (
@@ -376,6 +416,7 @@ function App() {
               </a>
             );
           })}
+          <span className="footer-email">manzikainabright250@gmail.com</span>
         </nav>
         <p>STORIES IN MOTION. MADE WITH PURPOSE.</p>
       </footer>
