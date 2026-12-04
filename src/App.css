@@ -148,7 +148,7 @@ a { color: inherit; text-decoration: none; }
 .section-heading h2, .about-copy h2, .contact-section h2 { margin: 0; color: var(--navy); font-size: clamp(30px, 5vw, 62px); line-height: .98; font-weight: 900; letter-spacing: -.055em; }
 .section-heading > p:last-child { max-width: 530px; margin: 15px 0 0; color: #53647b; font-size: 13px; line-height: 1.7; }
 
-.work-marquee { width: 100%; overflow-x: auto; overflow-y: hidden; cursor: grab; scrollbar-width: none; scroll-snap-type: x proximity; touch-action: pan-x; user-select: none; }
+.work-marquee { width: 100%; overflow-x: auto; overflow-y: hidden; cursor: grab; scrollbar-width: none; scroll-snap-type: x proximity; touch-action: pan-x pan-y; user-select: none; }
 .work-marquee::-webkit-scrollbar { display: none; }
 .work-marquee.is-dragging { cursor: grabbing; scroll-snap-type: none; }
 .work-track { display: flex; width: max-content; gap: clamp(12px, 2vw, 24px); }
@@ -338,12 +338,12 @@ a { color: inherit; text-decoration: none; }
 @media (max-width: 760px) {
   .page-shell { padding: 10px; }
   .portfolio-card { height: auto; min-height: calc(100svh - 20px); border-radius: 16px; padding: 0 20px 15px; }
-  .topbar { height: 48px; flex-basis: 48px; }
+  .topbar { height: auto; flex: 0 0 auto; min-height: 76px; flex-wrap: wrap; align-content: center; gap: 0; padding-top: 4px; }
   .brand { gap: 7px; }
   .brand span { font-size: 9px; letter-spacing: 1px; }
   .brand small { font-size: 6px; letter-spacing: .8px; }
-  .main-nav { gap: clamp(9px, 2.2vw, 16px); }
-  .main-nav a { font-size: 7px; letter-spacing: .6px; }
+  .main-nav { position: static; order: 1; width: 100%; justify-content: space-between; gap: 8px; transform: none; }
+  .main-nav a { display: flex; min-height: 44px; align-items: center; font-size: 8px; letter-spacing: .6px; }
   .availability { display: none; }
   .hero { flex: 1; min-height: 640px; }
   .giant-title { font-size: clamp(78px, 25vw, 180px); letter-spacing: -.05em; margin-top: 18px; }
@@ -387,6 +387,8 @@ a { color: inherit; text-decoration: none; }
   .work-art { min-height: 230px; }
   .about-image { min-height: 290px; }
   .section-heading h2, .about-copy h2 { font-size: clamp(34px, 9vw, 48px); }
+  .footer-contacts a { min-height: 44px; }
+  .work-video-cta, .text-link, .contact-link { min-height: 44px; }
   .site-footer { flex-direction: column; justify-content: center; gap: 12px; text-align: center; }
   .footer-contacts { width: 100%; order: 1; gap: 8px; }
   .footer-contacts a { flex: 1 1 120px; max-width: 180px; }
