@@ -10,6 +10,58 @@ const services = [
   { number: "03", title: "CREATIVE DIRECTION", subtitle: "CONCEPT TO FINAL FRAME" },
 ];
 
+const sRGBToLinear = new Float32Array(256);
+for (let value = 0; value < sRGBToLinear.length; value += 1) {
+  const channel = value / 255;
+  sRGBToLinear[value] =
+    channel <= 0.04045 ? channel / 12.92 : ((channel + 0.055) / 1.055) ** 2.4;
+}
+
+const linearToSRGB = new Uint8ClampedArray(65536);
+for (let value = 0; value < linearToSRGB.length; value += 1) {
+  const channel = value / 65535;
+  const encoded = channel <= 0.0031308 ? channel * 12.92 : 1.055 * channel ** (1 / 2.4) - 0.055;
+  linearToSRGB[value] = encoded * 255;
+}
+
+function drawTintedCrownFrame(
+  video: HTMLVideoElement,
+  canvas: HTMLCanvasElement,
+  context: CanvasRenderingContext2D,
+) {
+  if (video.readyState < HTMLMediaElement.HAVE_CURRENT_DATA || !video.videoWidth) return;
+
+  const width = Math.min(video.videoWidth, 900);
+  const height = Math.round((width * video.videoHeight) / video.videoWidth);
+  if (canvas.width !== width || canvas.height !== height) {
+    canvas.width = width;
+    canvas.height = height;
+  }
+
+  context.drawImage(video, 0, 0, width, height);
+  const frame = context.getImageData(0, 0, width, height);
+  const pixels = frame.data;
+  for (let index = 0; index < pixels.length; index += 4) {
+    const red = sRGBToLinear[pixels[index]];
+    const green = sRGBToLinear[pixels[index + 1]];
+    const blue = sRGBToLinear[pixels[index + 2]];
+    pixels[index] = linearToSRGB[
+      Math.round(Math.max(0, Math.min(1, 0.56 * red + 0.16 * green + 0.08 * blue + 0.04)) * 65535)
+    ];
+    pixels[index + 1] = linearToSRGB[
+      Math.round(Math.max(0, Math.min(1, 0.52 * red + 0.22 * green + 0.13 * blue + 0.04)) * 65535)
+    ];
+    pixels[index + 2] = linearToSRGB[
+      Math.round(Math.max(0, Math.min(1, 0.43 * red + 0.2 * green + 0.28 * blue + 0.05)) * 65535)
+    ];
+    pixels[index + 3] = Math.max(
+      0,
+      Math.min(255, (2.8 * red + 2.8 * green + 2.8 * blue - 0.1) * 255),
+    );
+  }
+  context.putImageData(frame, 0, 0);
+}
+
 function App() {
   const [workItems, setWorkItems] = useState<WorkItem[]>(defaultWorkItems);
   const [contactLinks, setContactLinks] = useState<ContactLink[]>(defaultContactLinks);
@@ -17,14 +69,52 @@ function App() {
   const [adminOpen, setAdminOpen] = useState(false);
   const workMarqueeRef = useRef<HTMLDivElement>(null);
   const crownVideoRef = useRef<HTMLVideoElement>(null);
+  const crownCanvasRef = useRef<HTMLCanvasElement>(null);
+  const [useCanvasCrown, setUseCanvasCrown] = useState(
+    () => typeof window !== "undefined" && window.CSS.supports("(-webkit-touch-callout: none)"),
+  );
 
   useEffect(() => {
     const video = crownVideoRef.current;
     if (!video) return;
 
+    const canvas = crownCanvasRef.current;
+    const context = useCanvasCrown
+      ? canvas?.getContext("2d", { willReadFrequently: true })
+      : null;
+    if (useCanvasCrown && (!canvas || !context)) {
+      console.error("Could not initialize the iOS crown video renderer.");
+      setUseCanvasCrown(false);
+      return;
+    }
+
+    let animationFrame = 0;
+    let videoFrameRequest = 0;
+    let rendering = false;
+    let lastFrameTime = -1;
+    const renderFrame = () => {
+      if (!context || !canvas) return;
+      if (video.currentTime !== lastFrameTime) {
+        drawTintedCrownFrame(video, canvas, context);
+        lastFrameTime = video.currentTime;
+      }
+      if (typeof video.requestVideoFrameCallback === "function") {
+        videoFrameRequest = video.requestVideoFrameCallback(renderFrame);
+      } else {
+        animationFrame = window.requestAnimationFrame(renderFrame);
+      }
+    };
+    const startRendering = () => {
+      if (rendering || !useCanvasCrown) return;
+      rendering = true;
+      renderFrame();
+    };
     const startPlayback = () => {
-      if (!video.paused) return;
-      void video.play().catch((playError: unknown) => {
+      if (!video.paused) {
+        startRendering();
+        return;
+      }
+      void video.play().then(startRendering).catch((playError: unknown) => {
         console.error("Could not start the hero crown video.", playError);
       });
     };
@@ -39,8 +129,12 @@ function App() {
     return () => {
       video.removeEventListener("canplay", startPlayback);
       video.removeEventListener("error", reportPlaybackError);
+      if (animationFrame) window.cancelAnimationFrame(animationFrame);
+      if (videoFrameRequest && typeof video.cancelVideoFrameCallback === "function") {
+        video.cancelVideoFrameCallback(videoFrameRequest);
+      }
     };
-  }, []);
+  }, [useCanvasCrown]);
 
   const refreshContent = useCallback(async () => {
     try {
@@ -298,7 +392,13 @@ function App() {
           </div>
 
           <svg className="hero-filters" aria-hidden="true" focusable="false">
-            <filter id="crown-tint">
+            <filter
+              id="crown-tint"
+              x="-10%"
+              y="-10%"
+              width="120%"
+              height="120%"
+            >
               <feGaussianBlur in="SourceGraphic" stdDeviation="0.3" result="soft-crown" />
               <feColorMatrix
                 in="soft-crown"
@@ -308,7 +408,7 @@ function App() {
             </filter>
           </svg>
           <video
-            className="hero-crown"
+            className={`hero-crown${useCanvasCrown ? " hero-crown--source" : ""}`}
             ref={crownVideoRef}
             autoPlay
             loop
@@ -319,6 +419,11 @@ function App() {
           >
             <source src="/crown.mp4" type="video/mp4" />
           </video>
+          <canvas
+            className={`hero-crown hero-crown--canvas${useCanvasCrown ? " is-active" : ""}`}
+            ref={crownCanvasRef}
+            aria-hidden="true"
+          />
 
           <aside className="services" aria-label="Video production services">
             {services.map((service) => (
