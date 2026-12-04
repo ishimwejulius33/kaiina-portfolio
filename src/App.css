@@ -119,6 +119,10 @@ a { color: inherit; text-decoration: none; }
   pointer-events: none;
 }
 
+@supports (-webkit-touch-callout: none) {
+  .hero-crown { mix-blend-mode: screen; }
+}
+
 .services { position: absolute; z-index: 4; right: 0; bottom: 15%; width: clamp(175px, 19vw, 245px); display: grid; gap: 9px; }
 .service-card { min-height: 55px; display: flex; align-items: center; gap: 10px; padding: 7px 9px; border: 1px solid #173b70; border-left: 4px solid var(--yellow); background: rgba(242,245,249,.96); box-shadow: 3px 4px 0 rgba(10,42,89,.07); }
 .service-number { color: #b38a1a; font-size: 8px; font-weight: 900; }
