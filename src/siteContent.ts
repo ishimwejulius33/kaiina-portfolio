@@ -47,24 +47,7 @@ export const defaultWorkItems: WorkItem[] = [
   },
 ];
 
-export const defaultContactLinks: ContactLink[] = [
-  {
-    id: "default-whatsapp",
-    platform: "WhatsApp",
-    label: "Chat on WhatsApp",
-    url: "https://wa.me/250798882402",
-    sort_order: 1,
-    created_at: "",
-  },
-  {
-    id: "default-phone",
-    platform: "Phone",
-    label: "Call +250798882402",
-    url: "tel:+250798882402",
-    sort_order: 2,
-    created_at: "",
-  },
-];
+export const defaultContactLinks: ContactLink[] = [];
 
 export function getSafeUrl(value: string, allowContactProtocols = false): string | null {
   try {

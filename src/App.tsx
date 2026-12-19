@@ -71,7 +71,10 @@ function App() {
   const crownVideoRef = useRef<HTMLVideoElement>(null);
   const crownCanvasRef = useRef<HTMLCanvasElement>(null);
   const [useCanvasCrown, setUseCanvasCrown] = useState(
-    () => typeof window !== "undefined" && window.CSS.supports("(-webkit-touch-callout: none)"),
+    () =>
+      typeof window !== "undefined" &&
+      typeof window.CSS?.supports === "function" &&
+      window.CSS.supports("(-webkit-touch-callout: none)"),
   );
 
   useEffect(() => {
@@ -157,7 +160,12 @@ function App() {
 
   useEffect(() => {
     const marquee = workMarqueeRef.current;
-    if (!marquee || window.matchMedia("(prefers-reduced-motion: reduce)").matches) return;
+    if (
+      !marquee ||
+      typeof window.matchMedia !== "function" ||
+      window.matchMedia("(prefers-reduced-motion: reduce)").matches ||
+      !("IntersectionObserver" in window)
+    ) return;
 
     const firstGroup = marquee.querySelector<HTMLElement>(".work-group");
     if (!firstGroup) return;
@@ -507,21 +515,51 @@ function App() {
           {contactLinks.map((contact) => {
             const href = getSafeUrl(contact.url, true);
             if (!href) return null;
+            const contactUrl = new URL(href);
+            const isWhatsApp =
+              contact.platform.toLowerCase().includes("whatsapp") ||
+              contactUrl.hostname === "wa.me" ||
+              contactUrl.hostname === "whatsapp.com" ||
+              contactUrl.hostname.endsWith(".whatsapp.com");
+            if (isWhatsApp || contactUrl.protocol === "tel:") return null;
             const opensNewTab = href.startsWith("http://") || href.startsWith("https://");
+            const isInstagram =
+              contact.platform.trim().toLowerCase() === "instagram" || href.includes("instagram.com");
             const linkText = href.startsWith("tel:") ? href.slice(4) : contact.platform;
             return (
               <a
                 href={href}
                 key={contact.id}
-                aria-label={contact.label}
+                className={isInstagram ? "footer-social-link" : undefined}
+                aria-label={isInstagram ? `Instagram: ${contact.label}` : contact.label}
                 target={opensNewTab ? "_blank" : undefined}
                 rel={opensNewTab ? "noreferrer" : undefined}
               >
-                {linkText}
+                {isInstagram ? (
+                  <svg className="footer-social-icon footer-instagram-icon" viewBox="0 0 24 24" aria-hidden="true">
+                    <rect x="3" y="3" width="18" height="18" rx="5" />
+                    <circle cx="12" cy="12" r="4" />
+                    <circle className="footer-instagram-dot" cx="17.5" cy="6.5" r="1" />
+                  </svg>
+                ) : linkText}
               </a>
             );
           })}
-          <span className="footer-email">manzikainabright250@gmail.com</span>
+          <a
+            className="footer-social-link"
+            href="https://www.youtube.com/@director.kaiina"
+            aria-label="Visit Kaiina on YouTube"
+            target="_blank"
+            rel="noopener noreferrer"
+          >
+            <svg className="footer-social-icon footer-youtube-icon" viewBox="0 0 24 17" aria-hidden="true">
+              <path d="M23.5 2.7a3 3 0 0 0-2.1-2.1C19.5 0 12 0 12 0S4.5 0 2.6.6A3 3 0 0 0 .5 2.7 31 31 0 0 0 0 8.5a31 31 0 0 0 .5 5.8 3 3 0 0 0 2.1 2.1C4.5 17 12 17 12 17s7.5 0 9.4-.6a3 3 0 0 0 2.1-2.1 31 31 0 0 0 .5-5.8 31 31 0 0 0-.5-5.8Z" />
+              <path className="footer-youtube-play" d="m9.6 12.1 6.2-3.6-6.2-3.6v7.2Z" />
+            </svg>
+          </a>
+          <a className="footer-email" href="mailto:manzikainabright250@gmail.com">
+            manzikainabright250@gmail.com
+          </a>
         </nav>
         <p>STORIES IN MOTION. MADE WITH PURPOSE.</p>
       </footer>

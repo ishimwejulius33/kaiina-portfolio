@@ -5,7 +5,7 @@ The API reads the private cluster URI from `MONGO_URL` in the project-root `.env
 1. Set `MONGO_URL` in `.env`. Do not copy the real URI into a `VITE_` variable.
 2. Add `ADMIN_PASSWORD` to `.env` and set it to the admin password. Keep `.env` private; it is ignored by Git.
 3. Install dependencies with `npm install`.
-4. Run `npm run seed` once to add the starter portfolio entries and WhatsApp/phone links. Existing collections with content are left unchanged.
+4. Run `npm run seed` once to add the starter portfolio work items. Existing collections with content are left unchanged.
 5. Run `npm run dev`. This starts the API and Vite together; use the local Vite URL it prints.
 6. Open the corner Admin button and sign in with `ADMIN_PASSWORD`. Work and footer contact changes are stored in MongoDB. Work images selected from the device are stored in MongoDB GridFS; supported formats are JPEG, PNG, WebP, and GIF, up to 4 MB each.
 

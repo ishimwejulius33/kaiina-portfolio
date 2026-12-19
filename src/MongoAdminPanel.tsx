@@ -45,6 +45,7 @@ function MongoAdminPanel({ onClose, onContentUpdated }: AdminPanelProps) {
   const [editingWorkId, setEditingWorkId] = useState<string | null>(null);
   const [loadingContent, setLoadingContent] = useState(false);
   const [saving, setSaving] = useState(false);
+  const [uploadingImage, setUploadingImage] = useState(false);
   const [error, setError] = useState("");
   const [success, setSuccess] = useState("");
 
@@ -220,10 +221,12 @@ function MongoAdminPanel({ onClose, onContentUpdated }: AdminPanelProps) {
       if (workImageFile) {
         const formData = new FormData();
         formData.append("image", workImageFile);
+        setUploadingImage(true);
         await apiRequest(`admin/works/${savedWorkId}/image`, {
           method: "POST",
           body: formData,
         });
+        setUploadingImage(false);
         imageUploaded = true;
       }
       setWorkDraft(emptyWork);
@@ -241,6 +244,7 @@ function MongoAdminPanel({ onClose, onContentUpdated }: AdminPanelProps) {
             : `Work saved, but the portfolio could not refresh: ${message}`,
       );
     } finally {
+      setUploadingImage(false);
       setSaving(false);
     }
   };
@@ -391,6 +395,19 @@ function MongoAdminPanel({ onClose, onContentUpdated }: AdminPanelProps) {
               <button className="admin-primary" type="submit" disabled={saving}>{saving ? "SAVING…" : editingWorkId ? "UPDATE WORK" : "ADD WORK"}</button>
               {editingWorkId && <button className="admin-secondary" type="button" onClick={() => { setEditingWorkId(null); setWorkDraft(emptyWork); setWorkImageFile(null); setImageInputKey((key) => key + 1); }}>CANCEL</button>}
             </div>
+            {uploadingImage && (
+              <div className="admin-upload-progress" role="status" aria-live="polite">
+                <span>UPLOADING IMAGE…</span>
+                <div
+                  className="admin-upload-progress-track"
+                  role="progressbar"
+                  aria-label="Image upload in progress"
+                  aria-valuetext="Uploading"
+                >
+                  <span className="admin-upload-progress-bar" />
+                </div>
+              </div>
+            )}
           </form>
           <div className="admin-list" aria-label="Saved work items">
             {works.map((work) => (

@@ -20,6 +20,8 @@ const maxWorkImageSize = 4 * 1024 * 1024;
 const supportedImageTypes = new Set(["image/jpeg", "image/png", "image/webp", "image/gif"]);
 let connectionPromise;
 
+class BadRequestError extends Error {}
+
 export async function connectToDatabase() {
   const mongoUri = process.env.MONGO_URL || process.env["MONGO-URL"] || process.env.MONGO_DB;
   if (!mongoUri) {
@@ -46,7 +48,7 @@ const workImageUpload = multer({
   limits: { fileSize: maxWorkImageSize, files: 1 },
   fileFilter: (_req, file, callback) => {
     if (!supportedImageTypes.has(file.mimetype)) {
-      callback(new Error("Choose a JPEG, PNG, WebP, or GIF image."));
+      callback(new BadRequestError("Choose a JPEG, PNG, WebP, or GIF image."));
       return;
     }
     callback(null, true);
@@ -97,11 +99,11 @@ async function removeWorkImage(bucket, fileId, message) {
 function textValue(value, label, maxLength, required = true) {
   if (typeof value !== "string") {
     if (!required && (value === null || value === undefined || value === "")) return "";
-    throw new Error(`${label} must be text.`);
+    throw new BadRequestError(`${label} must be text.`);
   }
   const text = value.trim();
-  if (required && !text) throw new Error(`${label} is required.`);
-  if (text.length > maxLength) throw new Error(`${label} must be at most ${maxLength} characters.`);
+  if (required && !text) throw new BadRequestError(`${label} is required.`);
+  if (text.length > maxLength) throw new BadRequestError(`${label} must be at most ${maxLength} characters.`);
   return text;
 }
 
@@ -112,13 +114,13 @@ function safeUrl(value, allowContactProtocols = false) {
   try {
     url = new URL(text);
   } catch {
-    throw new Error("Enter a valid URL.");
+    throw new BadRequestError("Enter a valid URL.");
   }
   const protocols = allowContactProtocols
     ? ["http:", "https:", "tel:", "mailto:"]
     : ["http:", "https:"];
   if (!protocols.includes(url.protocol) || url.username || url.password) {
-    throw new Error("This URL protocol is not allowed.");
+    throw new BadRequestError("This URL protocol is not allowed.");
   }
   return url.href;
 }
@@ -416,15 +418,27 @@ if (isProduction) {
 }
 
 app.use((error, _req, res, _next) => {
-  if (error instanceof multer.MulterError && error.code === "LIMIT_FILE_SIZE") {
-    res.status(413).json({ error: "Work images must be 4 MB or smaller." });
+  if (error?.type === "entity.parse.failed") {
+    res.status(400).json({ error: "Request body must contain valid JSON." });
     return;
   }
-  if (error instanceof mongoose.Error.ValidationError || error instanceof mongoose.Error.CastError) {
+  if (error?.type === "entity.too.large") {
+    res.status(413).json({ error: "Request body is too large." });
+    return;
+  }
+  if (error instanceof multer.MulterError) {
+    if (error.code === "LIMIT_FILE_SIZE") {
+      res.status(413).json({ error: "Work images must be 4 MB or smaller." });
+      return;
+    }
+    res.status(400).json({ error: "Invalid image upload." });
+    return;
+  }
+  if (error instanceof BadRequestError) {
     res.status(400).json({ error: error.message });
     return;
   }
-  if (error instanceof Error && error.message && !error.message.includes("Mongo")) {
+  if (error instanceof mongoose.Error.ValidationError || error instanceof mongoose.Error.CastError) {
     res.status(400).json({ error: error.message });
     return;
   }
