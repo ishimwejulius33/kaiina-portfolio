@@ -160,16 +160,14 @@ function App() {
 
   useEffect(() => {
     const marquee = workMarqueeRef.current;
-    if (
-      !marquee ||
-      typeof window.matchMedia !== "function" ||
-      window.matchMedia("(prefers-reduced-motion: reduce)").matches ||
-      !("IntersectionObserver" in window)
-    ) return;
+    if (!marquee) return;
 
     const firstGroup = marquee.querySelector<HTMLElement>(".work-group");
     if (!firstGroup) return;
 
+    const prefersReducedMotion =
+      typeof window.matchMedia === "function" &&
+      window.matchMedia("(prefers-reduced-motion: reduce)").matches;
     let animationFrame = 0;
     let previousTime = 0;
     let paused = false;
@@ -177,6 +175,11 @@ function App() {
     let dragStartX = 0;
     let dragStartScroll = 0;
     let dragging = false;
+    let pendingDrag = false;
+    let suppressClick = false;
+    let userScrollUntil = 0;
+    let userInteracting = false;
+    let interactionTimer = 0;
 
     const getLoopWidth = () => {
       const track = marquee.querySelector<HTMLElement>(".work-track");
@@ -184,20 +187,45 @@ function App() {
       return firstGroup.getBoundingClientRect().width + gap;
     };
 
+    const normalizeScroll = () => {
+      const loopWidth = getLoopWidth();
+      if (!loopWidth) return;
+      if (marquee.scrollLeft >= loopWidth) marquee.scrollLeft %= loopWidth;
+      else if (marquee.scrollLeft < 0) {
+        marquee.scrollLeft = ((marquee.scrollLeft % loopWidth) + loopWidth) % loopWidth;
+      }
+    };
+
+    const scheduleResume = (delay = 180) => {
+      window.clearTimeout(interactionTimer);
+      interactionTimer = window.setTimeout(() => {
+        userInteracting = false;
+        userScrollUntil = performance.now();
+        normalizeScroll();
+        if (!dragging) paused = false;
+      }, delay);
+    };
+
+    const onScroll = () => {
+      if (userInteracting) {
+        if (Number.isFinite(userScrollUntil)) scheduleResume();
+        return;
+      }
+      normalizeScroll();
+    };
+
     const loop = (time: number) => {
-      if (!paused && inViewport && !document.hidden) {
+      if (!prefersReducedMotion && !paused && inViewport && !document.hidden && time >= userScrollUntil) {
         if (previousTime) {
           const elapsed = Math.min(time - previousTime, 32);
           marquee.scrollLeft += elapsed * 0.035;
-          const loopWidth = getLoopWidth();
-          if (marquee.scrollLeft >= loopWidth) marquee.scrollLeft -= loopWidth;
-          if (marquee.scrollLeft < 0) marquee.scrollLeft += loopWidth;
+          normalizeScroll();
         }
         previousTime = time;
       } else {
         previousTime = 0;
       }
-      animationFrame = window.requestAnimationFrame(loop);
+      if (!prefersReducedMotion) animationFrame = window.requestAnimationFrame(loop);
     };
 
     const pause = () => { paused = true; };
@@ -205,32 +233,61 @@ function App() {
     const onVisibilityChange = (entries: IntersectionObserverEntry[]) => {
       inViewport = entries[0]?.isIntersecting ?? true;
     };
-    const viewportObserver = new IntersectionObserver(onVisibilityChange, { threshold: 0.12 });
-    viewportObserver.observe(marquee);
+    const viewportObserver =
+      "IntersectionObserver" in window
+        ? new IntersectionObserver(onVisibilityChange, { threshold: 0.12 })
+        : null;
+    viewportObserver?.observe(marquee);
 
     const onPointerDown = (event: PointerEvent) => {
-      if ((event.target as HTMLElement).closest("a, button")) return;
-      dragging = true;
+      if ((event.target as HTMLElement).closest("button")) return;
+      paused = true;
+      userInteracting = true;
+      window.clearTimeout(interactionTimer);
+      userScrollUntil = Number.POSITIVE_INFINITY;
+      if (event.pointerType !== "mouse") return;
+
+      pendingDrag = true;
+      dragging = false;
       dragStartX = event.clientX;
       dragStartScroll = marquee.scrollLeft;
-      paused = true;
-      marquee.setPointerCapture(event.pointerId);
-      marquee.classList.add("is-dragging");
     };
     const onPointerMove = (event: PointerEvent) => {
-      if (!dragging) return;
-      const nextScroll = dragStartScroll - (event.clientX - dragStartX);
+      if (!pendingDrag || event.pointerType !== "mouse") return;
+      const distance = event.clientX - dragStartX;
+      if (!dragging && Math.abs(distance) < 5) return;
+      if (!dragging) {
+        dragging = true;
+        marquee.classList.add("is-dragging");
+      }
+      const nextScroll = dragStartScroll - distance;
       const loopWidth = getLoopWidth();
-      if (nextScroll >= loopWidth) marquee.scrollLeft = nextScroll - loopWidth;
-      else if (nextScroll < 0) marquee.scrollLeft = nextScroll + loopWidth;
-      else marquee.scrollLeft = nextScroll;
+      if (loopWidth) marquee.scrollLeft = ((nextScroll % loopWidth) + loopWidth) % loopWidth;
     };
-    const onPointerUp = (event: PointerEvent) => {
-      if (!dragging) return;
-      dragging = false;
-      paused = false;
-      marquee.classList.remove("is-dragging");
-      if (marquee.hasPointerCapture(event.pointerId)) marquee.releasePointerCapture(event.pointerId);
+    const finishPointer = (event: PointerEvent, cancelled = false) => {
+      if (!userInteracting && !pendingDrag) return;
+      if (event.pointerType === "mouse" && pendingDrag) {
+        pendingDrag = false;
+        if (dragging && !cancelled) suppressClick = true;
+        dragging = false;
+        marquee.classList.remove("is-dragging");
+      }
+      userScrollUntil = performance.now() + (cancelled ? 400 : 180);
+      scheduleResume(cancelled ? 400 : 180);
+    };
+    const onPointerUp = (event: PointerEvent) => finishPointer(event);
+    const onPointerCancel = (event: PointerEvent) => finishPointer(event, true);
+    const onClick = (event: MouseEvent) => {
+      if (!suppressClick) return;
+      suppressClick = false;
+      event.preventDefault();
+      event.stopImmediatePropagation();
+    };
+    const onWheel = () => {
+      paused = true;
+      userInteracting = true;
+      userScrollUntil = performance.now() + 180;
+      scheduleResume();
     };
 
     marquee.addEventListener("mouseenter", pause);
@@ -238,22 +295,29 @@ function App() {
     marquee.addEventListener("focusin", pause);
     marquee.addEventListener("focusout", resume);
     marquee.addEventListener("pointerdown", onPointerDown);
-    marquee.addEventListener("pointermove", onPointerMove);
-    marquee.addEventListener("pointerup", onPointerUp);
-    marquee.addEventListener("pointercancel", onPointerUp);
-    animationFrame = window.requestAnimationFrame(loop);
+    window.addEventListener("pointermove", onPointerMove);
+    window.addEventListener("pointerup", onPointerUp);
+    window.addEventListener("pointercancel", onPointerCancel);
+    marquee.addEventListener("click", onClick, true);
+    marquee.addEventListener("scroll", onScroll, { passive: true });
+    marquee.addEventListener("wheel", onWheel, { passive: true });
+    if (!prefersReducedMotion) animationFrame = window.requestAnimationFrame(loop);
 
     return () => {
-      window.cancelAnimationFrame(animationFrame);
-      viewportObserver.disconnect();
+      if (animationFrame) window.cancelAnimationFrame(animationFrame);
+      window.clearTimeout(interactionTimer);
+      viewportObserver?.disconnect();
       marquee.removeEventListener("mouseenter", pause);
       marquee.removeEventListener("mouseleave", resume);
       marquee.removeEventListener("focusin", pause);
       marquee.removeEventListener("focusout", resume);
       marquee.removeEventListener("pointerdown", onPointerDown);
-      marquee.removeEventListener("pointermove", onPointerMove);
-      marquee.removeEventListener("pointerup", onPointerUp);
-      marquee.removeEventListener("pointercancel", onPointerUp);
+      window.removeEventListener("pointermove", onPointerMove);
+      window.removeEventListener("pointerup", onPointerUp);
+      window.removeEventListener("pointercancel", onPointerCancel);
+      marquee.removeEventListener("click", onClick, true);
+      marquee.removeEventListener("scroll", onScroll);
+      marquee.removeEventListener("wheel", onWheel);
     };
   }, [workItems]);
 
