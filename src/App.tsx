@@ -621,8 +621,17 @@ function App() {
               <path className="footer-youtube-play" d="m9.6 12.1 6.2-3.6-6.2-3.6v7.2Z" />
             </svg>
           </a>
-          <a className="footer-email" href="mailto:manzikainabright250@gmail.com">
-            manzikainabright250@gmail.com
+          <a
+            className="footer-email"
+            href="mailto:manzikainabright250@gmail.com"
+            aria-label="Email manzikainabright250@gmail.com"
+          >
+            <svg className="footer-social-icon footer-gmail-icon" viewBox="0 0 24 24" aria-hidden="true">
+              <rect x="2" y="4" width="20" height="16" rx="3" fill="white" />
+              <path d="M4 17V6.8c0-1.1 1.3-1.7 2.2-1L12 10.5l5.8-4.7c.9-.7 2.2-.1 2.2 1V17" fill="none" stroke="#EA4335" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round" />
+              <path d="M4 9v8" fill="none" stroke="#4285F4" strokeWidth="2.4" strokeLinecap="round" />
+              <path d="M20 9v8" fill="none" stroke="#34A853" strokeWidth="2.4" strokeLinecap="round" />
+            </svg>
           </a>
         </nav>
         <p>STORIES IN MOTION. MADE WITH PURPOSE.</p>
